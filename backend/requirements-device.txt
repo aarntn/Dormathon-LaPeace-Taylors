@@ -1,0 +1,8 @@
+# Extra packages for the ESP-Mosaico build (backend/app/buckl). Install on the laptop only.
+-r requirements.txt
+mediapipe>=0.10.14
+numpy
+pillow
+boto3
+# Optional: only for BUCKL_FRAME_SOURCE=webcam
+opencv-python

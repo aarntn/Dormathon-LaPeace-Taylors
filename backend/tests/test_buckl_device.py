@@ -1,0 +1,149 @@
+import math
+
+from fastapi.testclient import TestClient
+
+from backend.app.buckl.carcheck import finding_for, parse_label
+from backend.app.buckl.eyes import EyeEngine, Signal
+from backend.app.buckl.motion import MotionTracker
+from backend.app.buckl.service import BucklService
+
+
+def feed(engine, start, end, closed, step=66):
+    snap = None
+    for t in range(start, end, step):
+        snap = engine.update(Signal(t, .9 if closed else .05, 0, True))
+    return snap
+
+
+def test_microsleep_alarms_only_when_moving():
+    engine = EyeEngine()
+    feed(engine, 0, 2000, False)
+    assert feed(engine, 2000, 4000, True).state == 'microsleep'
+    assert not engine.snapshot.alarm
+    engine = EyeEngine()
+    engine.set_moving(True)
+    feed(engine, 0, 2000, False)
+    assert feed(engine, 2000, 4000, True).alarm
+
+
+def test_acknowledge_needs_eyes_to_reopen():
+    engine = EyeEngine()
+    engine.set_moving(True)
+    feed(engine, 0, 2000, False)
+    feed(engine, 2000, 4000, True)
+    engine.acknowledge()
+    assert not feed(engine, 4000, 5000, True).alarm
+    feed(engine, 5000, 6000, False)
+    assert feed(engine, 6000, 8000, True).alarm
+
+
+def test_frame_gap_reads_as_lost_not_closed():
+    engine = EyeEngine()
+    engine.update(Signal(0, .9, 0, True))
+    snap = engine.update(Signal(4000, .9, 0, True))
+    assert snap.state != 'microsleep'
+
+
+def test_motion_lift_and_brake():
+    tracker = MotionTracker()
+    t = 0
+    for _ in range(25):
+        tracker.update(t, (0, 0, 1000)); t += 50
+    assert tracker.update(t, (700, 0, 1000)) == ['harsh_brake']
+    events = []
+    for _ in range(40):
+        t += 50
+        events += tracker.update(t, (1000, 0, 100))
+    assert 'lifted' in events and tracker.mode == 'car_check'
+    for _ in range(10):
+        t += 50
+        events += tracker.update(t, (0, 0, 1000))
+    assert events[-1] == 'mounted'
+
+
+def test_car_check_labels_are_constrained():
+    assert parse_label('{"label": "Temperature"}') == 'temperature'
+    assert parse_label('I think it is the oil light') == 'unreadable'
+    assert finding_for('brake')['urgency'] == 'stop'
+    assert not finding_for('banana')['readable']
+
+
+class FakeBoard:
+    configured = True
+
+    def shot(self):
+        return b'\xff\xd8jpeg'
+
+    def imu(self):
+        return (0, 0, 1000)
+
+    def button_presses(self):
+        return 0
+
+
+class FakeSpeaker:
+    ready, last_error = True, ''
+
+    def __init__(self):
+        self.said = []
+
+    def speak(self, text, interrupt=True):
+        self.said.append(text)
+        return True
+
+
+class FakeClassifier:
+    ready = True
+
+    def classify(self, jpeg):
+        return 'temperature'
+
+
+class FakeFace:
+    def __init__(self):
+        self.closed = False
+
+    def read(self, jpeg, t):
+        return (.9 if self.closed else .05), 0, True
+
+
+def make_service():
+    face = FakeFace()
+    service = BucklService(FakeBoard(), face=face, speaker=FakeSpeaker(), classifier=FakeClassifier(),
+                           announce=lambda *_: None)
+    return service, face
+
+
+def test_microsleep_countdown_then_simulated_sms_and_cancel():
+    service, face = make_service()
+    service.moving = True
+    for t in range(0, 2000, 66):
+        service.on_frame(b'x', t)
+    face.closed = True
+    for t in range(2000, 4000, 66):
+        service.on_frame(b'x', t)
+    assert service.countdown_until is not None
+    service.on_frame(b'x', 2000 + 1500 + 10_500)
+    assert service.emergency_sent
+    assert service.cancel_alert() == {'cancelled': True}
+    assert not service.emergency_sent
+
+
+def test_tools_need_token_and_score_predrive(monkeypatch):
+    monkeypatch.setenv('BUCKL_TOOL_TOKEN', 'secret')
+    monkeypatch.setenv('BUCKL_NO_AUTOSTART', '1')
+    from backend.app.buckl_server import create_buckl_app
+    service, _ = make_service()
+    client = TestClient(create_buckl_app(service))
+    assert client.get('/buckl/tools/getDriverState').status_code == 401
+    headers = {'X-BUCKL-Token': 'secret'}
+    assert client.get('/buckl/tools/getDriverState', headers=headers).json()['driver_state'] == 'alert'
+    result = client.post('/buckl/tools/submitPredriveAnswers', headers=headers,
+                         json={'slept': '4', 'awake': '17', 'alert_self': 'very_tired', 'trip_length': 'over_2h'}).json()
+    assert result['level'] == 'high'
+    check = client.post('/buckl/tools/startCarCheck', headers=headers).json()
+    assert check['label'] == 'temperature' and check['urgency'] == 'stop'
+    tools = client.get('/buckl/agent/tools?public_url=https://x.trycloudflare.com').json()['tools']
+    assert all(t['server']['url'].startswith('https://x.trycloudflare.com/buckl/tools/') for t in tools)
+    assert client.get('/buckl/state', headers={'CF-Connecting-IP': '1.2.3.4'}).status_code == 403
+    assert client.get('/buckl/').status_code == 200

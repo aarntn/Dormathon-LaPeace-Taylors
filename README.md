@@ -1,5 +1,10 @@
 # BUCKL
 
+
+> **Physical AI Hackathon Malaysia 2026 build:** BUCKL on the ESP-Mosaico with Agora voice AI.
+> Run it: [`device/README.md`](device/README.md) · Plan: [`docs/BUCKL_MOSAICO_PLAN.md`](docs/BUCKL_MOSAICO_PLAN.md) ·
+> Architecture: [`docs/BUCKL_MOSAICO_ARCHITECTURE.md`](docs/BUCKL_MOSAICO_ARCHITECTURE.md).
+> BUCKL started at Dormathon (24 h, 4 people); the device code in `device/` and `backend/app/buckl/` is new for this event.
 **Drive awake, arrive safe.** BUCKL is a co-pilot for Malaysian drivers. It checks that you are safe to drive, watches for drowsiness on the trip, escalates to an emergency contact if you stop responding, and explains car warning signs in plain words. The phone sits on the dashboard facing the driver and BUCKL runs in the phone's browser. There is nothing to install.
 
 Built for the Dormathon hackathon, **Track 1: "Predict Early, Decide Better"**. 24 hours, 4 people.
