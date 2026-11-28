@@ -14,6 +14,7 @@ Physical AI Hackathon build. Branch: `buckl-mosaico-hackathon`. Also read `AGENT
 - Label simulations everywhere: vehicle movement (toggle), emergency SMS (printed), readiness model (trained on 30,000 simulated drivers), braking (board jerked by hand).
 - Never commit secrets. `.env` and `.env.*` are gitignored; the template is `device/buckl.env.example`.
 - Never text real contacts. Standalone mode refuses to start with real Twilio/Supabase credentials. Keep it that way.
+- **Use `esp-mosaico-vibe` only as a fallback** (Claw fails by 11:45) or for a stretch status screen. It is a full C/ESP-IDF build with a pinned IDF commit, and its first install (`iris system-update`) may replace Mosaico Claw. If used, keep the same three routes (`/api/lua/buckl/shot`, `/imu`, `/button`).
 - Do **not** flash the Agora on-device voice firmware (`mybot-esp32s31`): it replaces the Mosaico firmware and kills Mosaico Claw, the camera and IMU scripts. One board only.
 - `AGENTS.md` says ask before adding a dependency. Device packages live only in `backend/requirements-device.txt`.
 - The LLM never decides urgency. Car Check: model returns one label, `ADVICE` table in code gives urgency and advice. Wording says "possible"/"may", never a diagnosis.
@@ -123,7 +124,9 @@ Submit at https://hackathon.convoai.club/sign-in
 - Refine in the **simulator** ("Open the simulator. I want to preview the screens."), then: "Follow the esp-mosaico-vibe documentation to build, check and install the IDEA on my device. Report what passed, and what I still need to test on the device."
 - Build failed → give the full log to the agent. Install failed → authorise the agent, check Vibe Mode, keep USB connected.
 
-### Agora voice (workshop Part 4)
+### Agora voice (workshop Part 4) — how BUCKL follows it
+Coding is done with Claude (Claude Code). The **runtime voice is Agora**: the backend starts an Agora
+Conversational AI agent with the Agents SDK and the laptop joins the RTC channel as the voice device.
 - Device side of the agent: **"Today, this is your laptop"** (laptop mic + speaker in the RTC channel). ← BUCKL follows this.
 - On-device route (do **not** use today): `AgoraIO-Community/agent-studio-device-firmware`, `AgoraIO-Community/agora-esp32-devkit`, `junlon2006/mybot-esp32s31` (CoreBoard V1.2, RTSA + Signaling). It **replaces Mosaico firmware**; Vibe Mode and IDEAs stop working until official firmware is re-flashed.
 
@@ -161,8 +164,9 @@ Laptop: uvicorn backend.app.buckl_server:app --port 8000
   /buckl/            local dashboard (alarm sound, frame, toggles) — refuses tunnelled requests
   /buckl/tools/*     Agora custom tools, header X-BUCKL-Token
         │ cloudflared HTTPS tunnel
-Agora Conversational AI agent (started by the team's Agora starter app) ⇄ RTC ⇄ laptop browser mic/speaker
-LLM: Amazon Bedrock (ap-southeast-1) per docs/BUCKL_MOSAICO_ARCHITECTURE.md — config UNVERIFIED
+Agora Conversational AI agent, started by the backend with the Agora Agents SDK (agora-agents, Python)
+  from the dashboard "Start voice" button ⇄ RTC ⇄ dashboard page (Agora Web SDK, laptop mic/speaker)
+LLM: Agora-managed gpt-4o-mini by default (BUCKL_LLM=agora); BUCKL_LLM=bedrock uses Amazon Bedrock (UNVERIFIED)
 ```
 
 ### Files
@@ -177,7 +181,7 @@ LLM: Amazon Bedrock (ap-southeast-1) per docs/BUCKL_MOSAICO_ARCHITECTURE.md — 
 | `backend/app/buckl/motion.py` | `MotionTracker`, `MotionConfig` |
 | `backend/app/buckl/carcheck.py` | `LABELS`, `ADVICE`, `parse_label`, `finding_for`, `BedrockClassifier` |
 | `backend/app/buckl/sensors.py` | `Board`, `Webcam`, `FaceReader` |
-| `backend/app/buckl/agora.py` | `Speaker`, `SYSTEM_PROMPT`, `tools()` |
+| `backend/app/buckl/agora.py` | `VoiceAgent` (Agents SDK: start/stop/speak), `SYSTEM_PROMPT`, `tools()` |
 | `backend/app/buckl/service.py` | `BucklService` (loops, countdown, events, state) |
 | `backend/app/buckl/router.py`, `dashboard.html` | HTTP routes and the local page |
 | `backend/tests/test_buckl_device.py` | 7 tests (all 71 repo tests pass) |
@@ -191,14 +195,14 @@ LLM: Amazon Bedrock (ap-southeast-1) per docs/BUCKL_MOSAICO_ARCHITECTURE.md — 
 | `getCarCheck` | GET | latest Car Check result |
 | `submitPredriveAnswers` | POST | slept, awake, alert_self, trip_length → Safe/Caution/High risk (no tap test or face reading in voice mode) |
 
-`GET /buckl/agent/tools?public_url=<tunnel>` returns the declarations, the system prompt and
-`advanced_features.enable_tools: true` to paste into the agent's join request. After the agent starts:
-`POST /buckl/agent {"agent_id": "..."}`.
+Voice: dashboard → **Start voice** → `POST /buckl/voice/start` starts the agent (tools attached only when
+`BUCKL_PUBLIC_URL` is an HTTPS tunnel URL) and returns app id, channel, uid and client token; the page joins with
+the Agora Web SDK. **Stop voice** → `POST /buckl/voice/stop` (leave). `GET /buckl/agent/tools` shows the declarations.
 
 ### Env
 `BUCKL_BOARD_URL`, `BUCKL_FRAME_SOURCE` (board|webcam), `BUCKL_MAX_FRAME_GAP_MS` (500),
-`BUCKL_TOOL_TOKEN`, `BUCKL_PUBLIC_URL`, `AGORA_APP_ID`, `AGORA_CUSTOMER_ID`, `AGORA_CUSTOMER_SECRET`,
-`AGORA_AGENT_ID`, `AWS_REGION` (ap-southeast-1), `BEDROCK_VISION_MODEL_ID`, AWS credentials.
+`BUCKL_TOOL_TOKEN`, `BUCKL_PUBLIC_URL`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, `AGORA_AREA` (AP),
+`BUCKL_LLM` (agora|bedrock), `BEDROCK_LLM_MODEL_ID`, `AWS_REGION` (ap-southeast-1), `BEDROCK_VISION_MODEL_ID`, AWS credentials.
 
 ---
 
@@ -209,7 +213,7 @@ LLM: Amazon Bedrock (ap-southeast-1) per docs/BUCKL_MOSAICO_ARCHITECTURE.md — 
    - Flipped camera upside-down/mirrored → `camera.set_vflip(true)` / `set_hmirror(true)` in the Lua, or rotate in `FaceReader.read`.
 2. **Run the laptop server** (`pip install -r backend/requirements-device.txt`, `.env`, `uvicorn backend.app.buckl_server:app --port 8000`), open `/buckl/`, confirm frames, eye state, tilt, button events. Check `FaceReader` on a real face (blendshape keys `eyeBlinkLeft/Right`, `jawOpen`).
 3. **Tune motion** from real readings (`MotionConfig`: `lift_angle_deg`, `lift_hold_ms`, `brake_ratio`). Re-zero via the dashboard after mounting.
-4. **Agora**: tunnel, paste tools + prompt into the starter app's join config, set `enable_tools`, POST agent id, verify `/speak` on a microsleep and `cancelAlert` by voice. Verify the Bedrock LLM vendor config in Agora docs (Models → LLM → Amazon Bedrock); if it blocks, use any supported LLM and update the architecture doc honestly.
+4. **Agora**: set App ID + Certificate, start the tunnel, set `BUCKL_PUBLIC_URL`, press **Start voice**. Verify: greeting plays, pre-drive questions → `submitPredriveAnswers`, microsleep → agent speaks first, "I'm OK" → `cancelAlert`. If Agora-managed Deepgram/MiniMax/gpt-4o-mini are rejected for this account, switch vendors in `VoiceAgent.build_agent` (BYOK) and note it. Bedrock LLM is optional (`BUCKL_LLM=bedrock`).
 5. **Car Check**: set `BEDROCK_VISION_MODEL_ID` (model with image input enabled in the Region; confirm in the Bedrock console). Print 6 icons + 1 blank, 5 runs each, write the hit rate into the README.
 6. **14:00 freeze.** Then: update `docs/BUCKL_MOSAICO_ARCHITECTURE.md` status rows (Code ready → Built today only for what is on video), README section (problem, video link, architecture, Agora explanation, setup, real vs simulated, limits, track), record the video, push, submit.
 7. **Stretch only if all above works**: BUCKL status screen on the 480×480 display (Lua `display`/`lvgl` module or a Vibe-Coded IDEA), board vibration on alarm, AWS API Gateway + Lambda for tools.

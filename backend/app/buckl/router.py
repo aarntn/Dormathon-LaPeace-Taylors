@@ -4,8 +4,9 @@
 /buckl/state            JSON state for the page
 /buckl/frame.jpg        latest camera frame
 /buckl/tools/*          Agora agent custom tools (X-BUCKL-Token header required)
-/buckl/agent            POST {"agent_id": "..."} after the starter app starts the agent
-/buckl/agent/tools      tool declarations to paste into the agent's join request
+/buckl/voice/start      start the Agora agent (Agents SDK) and return browser join details
+/buckl/voice/stop       stop the agent (stops Agora minutes)
+/buckl/agent/tools      tool declarations (for reference / other starters)
 """
 import os
 import secrets
@@ -21,10 +22,6 @@ from ..scoring import predrive_score
 from .agora import SYSTEM_PROMPT, tools
 
 PAGE = Path(__file__).with_name('dashboard.html')
-
-
-class AgentId(BaseModel):
-    agent_id: str
 
 
 class Toggle(BaseModel):
@@ -86,10 +83,24 @@ def build_router(service) -> APIRouter:
         service.motion.reset()
         return {'ok': True, 'note': 'Keep the device still on its mount for 2 seconds.'}
 
-    @local.post('/agent')
-    def set_agent(body: AgentId):
-        service.speaker.agent_id = body.agent_id.strip()
-        return {'voice': 'ready' if service.speaker.ready else 'missing Agora credentials'}
+    def tool_base():
+        return os.environ.get('BUCKL_PUBLIC_URL', '').strip()
+
+    @local.post('/voice/start')
+    def voice_start():
+        base = tool_base()
+        # Agora only calls HTTPS tool URLs: without a tunnel the agent still talks and speaks alerts, no tools.
+        tool_list = tools(base, token) if base.startswith('https://') else None
+        try:
+            return service.speaker.start(tool_list)
+        except Exception as error:
+            service.speaker.last_error = str(error)[:300]
+            raise HTTPException(502, f'Could not start the Agora agent: {error}') from error
+
+    @local.post('/voice/stop')
+    def voice_stop():
+        service.speaker.stop()
+        return {'stopped': True}
 
     @local.get('/agent/tools')
     def agent_tools(request: Request, public_url: str | None = None):

@@ -44,16 +44,19 @@ Open <http://localhost:8000/buckl/> → **Enable alarm sound** → look at the c
 - **Re-zero mount** after placing the board on its mount (motion baseline: 20 samples, ~1–2 s still).
 - Emergency texts are **simulated** (printed in the terminal).
 
-## 4. Agora voice
+## 4. Agora voice (workshop setup: the laptop is the voice device)
 
-1. Start a tunnel: `cloudflared tunnel --url http://localhost:8000` → copy the `https://…trycloudflare.com` URL into `BUCKL_PUBLIC_URL`.
-2. Get tool declarations: <http://localhost:8000/buckl/agent/tools> (or `?public_url=<tunnel>`).
-3. In the Agora starter app's agent join request: set `properties.advanced_features.enable_tools = true`, paste `tools` into `properties.llm.tools`, and use `system_message` as the system prompt.
-4. After the agent starts, send its id so BUCKL can make it speak first:
-   `curl -X POST localhost:8000/buckl/agent -H 'Content-Type: application/json' -d '{"agent_id":"<id>"}'`
-5. The `/speak` call needs `AGORA_APP_ID`, `AGORA_CUSTOMER_ID`, `AGORA_CUSTOMER_SECRET` (Console → RESTful API).
+1. `.env`: `AGORA_APP_ID` + `AGORA_APP_CERTIFICATE` (Agora Console, or `agora project env write .env` with the Agora CLI).
+2. Optional, for tools: `cloudflared tunnel --url http://localhost:8000` and put the `https://…trycloudflare.com` URL in `BUCKL_PUBLIC_URL`, then restart the server.
+3. Dashboard → **Start voice (Agora)**. The backend starts the agent with the Agora Agents SDK (`agora-agents`):
+   Deepgram STT → LLM → MiniMax TTS (Agora-managed, no vendor keys), new channel, tokens generated from the certificate.
+   The page joins the same RTC channel with the Agora Web SDK, using the laptop mic and speaker. Allow the microphone.
+4. The agent greets you and runs the pre-drive questions. BUCKL events (microsleep, harsh brake, Car Check) make it speak first (`session.say`, priority INTERRUPT).
+5. With `BUCKL_PUBLIC_URL` set, the agent can call `getDriverState`, `cancelAlert`, `startCarCheck`, `getCarCheck`, `submitPredriveAnswers` ("I'm OK" by voice cancels the countdown). Without it, voice still works but the button gives "I'm OK".
+6. **Stop voice** when done: it calls leave so Agora minutes stop. The agent also leaves after 60 s idle.
 
-The tunnel exposes the whole standalone demo API. `/buckl/` dashboard routes refuse tunnelled requests; `/buckl/tools/*` need `X-BUCKL-Token`. Stop the tunnel after the demo.
+`BUCKL_LLM=bedrock` + `BEDROCK_LLM_MODEL_ID` + AWS keys switches the agent's LLM to Amazon Bedrock (unverified today).
+The tunnel exposes the standalone demo API; `/buckl/` dashboard routes refuse tunnelled requests and `/buckl/tools/*` need `X-BUCKL-Token`. Stop the tunnel after the demo.
 
 ## 5. Car Check
 

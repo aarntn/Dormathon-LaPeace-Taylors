@@ -66,7 +66,7 @@ flowchart LR
 | Motion logic | Laptop | Mode switch (mounted vs lifted/flipped) and harsh-brake spike detection | Code ready |
 | Local alarm | Laptop speaker (+ board vibration if exposed) | Fires immediately on microsleep, independent of Agora/AWS | Code ready |
 | Car Check | Laptop → **Amazon Bedrock** | Sends one frame to a Claude vision model and gets back exactly one of `oil, battery, temperature, check_engine, brake, tyre_pressure, unreadable`; our table maps the label to urgency + advice | Code ready |
-| Agora agent | Agora Cloud, LLM on **Amazon Bedrock** | Speaks first on events (`/speak`), runs the conversation, calls our tools | Code ready |
+| Agora agent | Agora Cloud, started by our backend with the **Agora Agents SDK**; laptop joins the RTC channel via the dashboard (workshop setup) | Speaks first on events (`session.say` → `/speak`), runs the conversation, calls our tools. LLM: Agora-managed gpt-4o-mini by default, Amazon Bedrock optional | Code ready |
 | Tools API via HTTPS tunnel | Laptop (cloudflared) | `getDriverState`, `cancelAlert`, `startCarCheck`, `getCarCheck`, `submitPredriveAnswers` (Agora tool names allow letters and digits only) | Code ready |
 | Tools on API Gateway + Lambda + DynamoDB | AWS | Replaces the tunnel with a stable HTTPS endpoint | Stretch |
 
@@ -106,8 +106,9 @@ Car Check follows the same pattern: AI Button or camera flip → backend sends t
 |---|---|
 | Agent speaks first | Backend calls `POST /v2/projects/{appid}/agents/{agentId}/speak` with `priority: INTERRUPT` on microsleep, harsh brake and Car Check results (max 512 bytes; not available with MLLM configs, so we use the ASR → LLM → TTS pipeline) |
 | Custom tools | Declared in `llm.tools`; the agent reads live driver state, cancels alerts, triggers and reads Car Check, scores the pre-drive questions |
-| LLM on Amazon Bedrock | Agora's built-in Amazon Bedrock LLM vendor (`style: "bedrock"`, Bedrock `converse-stream` URL for our model). See Agora docs: Models → LLM → Amazon Bedrock |
-| RTC | Driver's voice in, agent's voice out, through the web app |
+| Agent start | Backend `VoiceAgent.start()` with the Agora Agents SDK (`agora-agents`): tokens from App ID + Certificate, `idle_timeout` 60 s, `leave` on Stop voice |
+| LLM on Amazon Bedrock (optional, `BUCKL_LLM=bedrock`) | Agora's built-in Amazon Bedrock LLM vendor (`style: "bedrock"`, Bedrock `converse-stream` URL for our model). See Agora docs: Models → LLM → Amazon Bedrock |
+| RTC | Driver's voice in, agent's voice out, through the `/buckl/` dashboard (Agora Web SDK 4.24) on the laptop |
 
 Bedrock LLM block (shape only; **unverified**: copy the exact fields from the Agora docs page, and confirm the model ID is enabled in ap-southeast-1 in the Bedrock console):
 

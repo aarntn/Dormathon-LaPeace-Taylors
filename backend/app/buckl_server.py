@@ -9,7 +9,8 @@ Environment (put in .env, never commit):
   BUCKL_MAX_FRAME_GAP_MS   frame gap that counts as "face lost" (default 500)
   BUCKL_TOOL_TOKEN         shared secret the Agora agent sends to /buckl/tools/*
   BUCKL_PUBLIC_URL         HTTPS tunnel URL, used in /buckl/agent/tools
-  AGORA_APP_ID, AGORA_CUSTOMER_ID, AGORA_CUSTOMER_SECRET, AGORA_AGENT_ID (or POST /buckl/agent)
+  AGORA_APP_ID, AGORA_APP_CERTIFICATE, AGORA_AREA (AP)  Agora Agents SDK, voice started from the dashboard
+  BUCKL_LLM (agora | bedrock), BEDROCK_LLM_MODEL_ID       voice agent LLM
   AWS_REGION (default ap-southeast-1), BEDROCK_VISION_MODEL_ID, plus standard AWS credentials
 """
 import os

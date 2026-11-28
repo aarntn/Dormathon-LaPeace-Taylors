@@ -147,3 +147,18 @@ def test_tools_need_token_and_score_predrive(monkeypatch):
     assert all(t['server']['url'].startswith('https://x.trycloudflare.com/buckl/tools/') for t in tools)
     assert client.get('/buckl/state', headers={'CF-Connecting-IP': '1.2.3.4'}).status_code == 403
     assert client.get('/buckl/').status_code == 200
+
+
+def test_voice_agent_join_config_has_tools_and_prompt(monkeypatch):
+    monkeypatch.setenv('AGORA_APP_ID', 'a' * 32)
+    monkeypatch.setenv('AGORA_APP_CERTIFICATE', 'b' * 32)
+    from backend.app.buckl.agora import SYSTEM_PROMPT, VoiceAgent, tools
+    voice = VoiceAgent()
+    tool_list = tools('https://x.trycloudflare.com', 't')
+    llm = voice._llm(tool_list).to_config()
+    agent = voice.build_agent(tool_list)
+    assert agent.advanced_features.enable_tools is True
+    names = [t['function']['name'] for t in llm['tools']]
+    assert names == ['getDriverState', 'cancelAlert', 'startCarCheck', 'getCarCheck', 'submitPredriveAnswers']
+    assert llm['system_messages'][0]['content'] == SYSTEM_PROMPT
+    assert not voice.speak('hello')   # not started: returns False, never raises

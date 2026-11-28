@@ -8,7 +8,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from .agora import Speaker
+from .agora import VoiceAgent
 from .carcheck import BedrockClassifier, finding_for
 from .eyes import EyeConfig, EyeEngine, Signal
 from .motion import MotionTracker
@@ -24,7 +24,7 @@ class BucklService:
     def __init__(self, board, face=None, speaker=None, classifier=None, frame_source=None, announce=print):
         self.board, self.face = board, face
         self.frames = frame_source or board          # board, or Webcam() fallback
-        self.speaker = speaker or Speaker()
+        self.speaker = speaker or VoiceAgent()
         self.classifier = classifier or BedrockClassifier()
         self.announce = announce
         config = EyeConfig(max_frame_gap_ms=float(os.environ.get('BUCKL_MAX_FRAME_GAP_MS', 500)))
@@ -144,7 +144,7 @@ class BucklService:
             'countdown_seconds': remaining, 'emergency_sms': 'simulated, sent' if self.emergency_sent else None,
             'recent_harsh_brakes': sum(e['kind'] == 'harsh_brake' for e in self.events[-20:]),
             'tilt_deg': round(self.motion.tilt_deg, 1), 'fps': round(self.fps, 1),
-            'voice': 'ready' if self.speaker.ready else self.speaker.last_error or 'not configured',
+            'voice': 'live' if self.speaker.ready else self.speaker.last_error or 'not started',
             'car_check_ready': self.classifier.ready, 'errors': self.errors, 'events': self.events[-8:],
         }
 

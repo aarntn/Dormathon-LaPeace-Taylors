@@ -24,7 +24,8 @@
   <div class="card">
     <dl id="facts"></dl>
     <div style="margin-top:12px">
-      <button id="sound">Enable alarm sound</button>
+      <button id="voice">Start voice (Agora)</button>
+      <button id="sound" class="secondary">Enable alarm sound</button>
       <button id="ok">I'm OK</button>
       <button id="moving" class="secondary">Vehicle moving: off</button>
       <button id="check" class="secondary">Car Check now</button>
@@ -35,11 +36,30 @@
   <div class="card"><h3>Car Check</h3><div id="car">No check yet.</div></div>
   <div class="card"><h3>Events</h3><pre id="events"></pre></div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/agora-rtc-sdk-ng@4.24.10/AgoraRTC_N-production.min.js"></script>
+<script>
+// Workshop setup: the laptop is the voice device in the Agora RTC channel (mic in, agent voice out).
+let rtc,mic,voiceOn=false;
+async function startVoice(){
+  const r=await fetch('/buckl/voice/start',{method:'POST'});const v=await r.json();
+  if(!r.ok){alert(v.detail||'Voice failed');return;}
+  rtc=AgoraRTC.createClient({mode:'rtc',codec:'vp8'});
+  rtc.on('user-published',async(user,type)=>{await rtc.subscribe(user,type);if(type==='audio')user.audioTrack.play();});
+  await rtc.join(v.app_id,v.channel,v.token,v.uid);
+  mic=await AgoraRTC.createMicrophoneAudioTrack({AEC:true,ANS:true});await rtc.publish([mic]);
+  voiceOn=true;document.getElementById('voice').textContent='Stop voice'+(v.tools?'':' (no tools: set BUCKL_PUBLIC_URL)');
+}
+async function stopVoice(){
+  try{mic&&mic.close();rtc&&await rtc.leave();}catch(e){}
+  await fetch('/buckl/voice/stop',{method:'POST'});voiceOn=false;document.getElementById('voice').textContent='Start voice (Agora)';
+}
+</script>
 <script>
 const $=id=>document.getElementById(id);
 let ctx,osc,moving=false;
 const post=(path,body)=>fetch('/buckl/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(r=>r.json());
 $('sound').onclick=async()=>{ctx=ctx||new AudioContext();await ctx.resume();$('sound').textContent='Alarm sound on';};
+$('voice').onclick=async()=>{ctx=ctx||new AudioContext();await ctx.resume();voiceOn?stopVoice():startVoice();};
 $('ok').onclick=()=>post('acknowledge');
 $('moving').onclick=async()=>{moving=!moving;await post('moving',{moving});$('moving').textContent='Vehicle moving: '+(moving?'on (simulated)':'off');};
 $('check').onclick=()=>post('car-check');
