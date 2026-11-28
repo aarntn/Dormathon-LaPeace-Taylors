@@ -1,7 +1,7 @@
 # BUCKL
 
 
-> **Physical AI Hackathon Malaysia 2026 build:** BUCKL on the ESP-Mosaico with Agora voice AI.
+> **Physical AI Hackathon Malaysia 2026 build:** (agents: start with [`docs/CLAUDE_CODE_HANDOFF.md`](docs/CLAUDE_CODE_HANDOFF.md)) BUCKL on the ESP-Mosaico with Agora voice AI.
 > Run it: [`device/README.md`](device/README.md) · Plan: [`docs/BUCKL_MOSAICO_PLAN.md`](docs/BUCKL_MOSAICO_PLAN.md) ·
 > Architecture: [`docs/BUCKL_MOSAICO_ARCHITECTURE.md`](docs/BUCKL_MOSAICO_ARCHITECTURE.md).
 > BUCKL started at Dormathon (24 h, 4 people); the device code in `device/` and `backend/app/buckl/` is new for this event.
